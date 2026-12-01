@@ -6,17 +6,17 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="歩行角度">
+<meta name="apple-mobile-web-app-title" content="ステップ解析">
 <meta name="format-detection" content="telephone=no">
-<meta name="theme-color" content="#165e54">
+<meta name="theme-color" content="#2b4f8a">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
-<title>歩行角度解析</title>
+<title>ステップ動作解析</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
-  <h1>歩行角度解析 <span id="netBadge" class="badge">オフライン対応</span></h1>
+  <h1>ステップ動作解析 <span id="netBadge" class="badge">オフライン対応</span></h1>
   <nav>
     <button data-tab="record" class="tab active">撮影</button>
     <button data-tab="library" class="tab">動画</button>
@@ -49,19 +49,18 @@
     <div class="row">
       <label class="chk"><input id="liveChk" type="checkbox" checked> 骨格をリアルタイム表示</label>
       <label class="chk"><input id="saveSkel" type="checkbox"> 骨格入り動画も保存</label>
-      <div class="seg wrap" id="liveSeg">
-        <button data-mode="r" class="active">右へ →</button>
-        <button data-mode="l">← 左へ</button>
-        <button data-mode="rl">往復 右→左</button>
-        <button data-mode="lr">往復 左→右</button>
+      <span>体の向き</span>
+      <div class="seg" id="liveFaceSeg">
+        <button data-face="1" class="active">右向き →</button>
+        <button data-face="-1">← 左向き</button>
       </div>
     </div>
-    <p id="orientWarn" class="warn hidden">縦向きで撮影しています。歩行は横向き（ランドスケープ）で撮ると全身と歩行区間を広く撮れます。</p>
+    <p id="orientWarn" class="warn hidden">縦向きで撮影しています。横向き（ランドスケープ）のほうが全身を大きく撮れます。</p>
     <div class="row recbar">
       <button id="camBtn" class="btn">カメラ起動</button>
       <button id="recBtn" class="btn rec" disabled>録画開始</button>
     </div>
-    <p class="hint">iPhone・iPadを横向きに固定し、歩行者の全身と足先が画面に入る真横から撮影してください。複数人が映るときは、選んだ進行方向で先頭にいる人を追跡して骨格を表示します。カメラ映像の人をタップすると、その人を追跡します（「骨格入り動画も保存」をオンにすると、元の動画に加えて骨格入りの動画も保存します。解析には元の動画を使います）。前後に歩行区間を含めると周期を検出しやすくなります。</p>
+    <p class="hint">対象者の真横から、全身と足先が入るように撮影してください。カメラはステップの方向（前後）に対して直角に向けます（斜めだと距離に誤差が出ます）。介助者は対象者の後ろ（背中側）に立ってください。体の向きの側（前側）にいる人を追跡します。カメラ映像の人をタップすると、その人を追跡します。ステップの前に、膝を伸ばして1秒ほど静止して立つ場面を入れると、cmへの換算が安定します。</p>
   </section>
 
   <!-- 動画一覧 -->
@@ -80,23 +79,26 @@
 
   <!-- 設定 -->
   <section id="tab-settings" class="panel">
-    <h2>姿勢推定モデル</h2>
+    <h2>姿勢推定モデル（MediaPipe）</h2>
     <p id="modelStatus">確認中…</p>
-    <label class="btn sub">モデル(.task)を取り込む<input id="importModel" type="file" accept=".task,application/octet-stream" hidden></label>
-    <p class="hint">pose_landmarker_heavy.task（Python版で使っているもの）を一度取り込めば端末内に保存され、以後はネットなしで使えます。</p>
+    <div class="row">
+      <label class="btn sub">モデル(.task)を取り込む<input id="importModel" type="file" accept=".task,.part1,.part2,application/octet-stream" multiple hidden></label>
+      <button id="delModel" class="btn sub small">削除</button>
+    </div>
+    <p class="hint">pose_landmarker_heavy.task を一度取り込めば端末内に保存され、以後はネットなしで使えます。分割したファイル（.part1・.part2）は、2つを同時に選ぶとつないで取り込みます。歩行角度解析アプリとは保存場所が別なので、このアプリでも取り込みが必要です。モデルを削除すると、GitHubに置いたモデルを次の起動時に自動で読み込みます。</p>
     <button id="splitModel" class="btn sub">モデルを2分割して書き出す</button>
-    <p class="hint">GitHubにスマホから上げる用です。書き出した .part1 と .part2 の2つを、アプリのファイルと同じ場所にアップロードすると、ほかの人の端末でも自動で読み込まれます。</p>
+    <p class="hint">GitHubにスマホから上げる用です。書き出した .part1 と .part2 を、アプリのファイルと同じ場所にアップロードすると、ほかの端末でも自動で読み込まれます。</p>
     <h2>RTMPose（任意）</h2>
-    <p class="hint">解析エンジンでRTMPoseを選ぶときに使います。rtmlibと同じ組み合わせ（人物検出YOLOX＋RTMPose Halpe26）の.onnxを取り込んでください。</p>
+    <p class="hint">解析エンジンでRTMPoseを選ぶときに使います。人物検出YOLOX＋RTMPose Halpe26 の .onnx を取り込んでください。</p>
     <p>人物検出モデル（rtm_det.onnx）：<span id="rtm_detStatus">-</span></p>
     <div class="row">
-      <label class="btn sub small">取り込む<input id="rtm_detImport" type="file" accept=".onnx,application/octet-stream" hidden></label>
+      <label class="btn sub small">取り込む<input id="rtm_detImport" type="file" accept=".onnx,.part1,.part2,.part3,application/octet-stream" multiple hidden></label>
       <button id="rtm_detSplit" class="btn sub small">分割して書き出す</button>
       <button id="rtm_detDel" class="btn sub small">削除</button>
     </div>
     <p>姿勢推定モデル（rtm_pose.onnx）：<span id="rtm_poseStatus">-</span></p>
     <div class="row">
-      <label class="btn sub small">取り込む<input id="rtm_poseImport" type="file" accept=".onnx,application/octet-stream" hidden></label>
+      <label class="btn sub small">取り込む<input id="rtm_poseImport" type="file" accept=".onnx,.part1,.part2,.part3,application/octet-stream" multiple hidden></label>
       <button id="rtm_poseSplit" class="btn sub small">分割して書き出す</button>
       <button id="rtm_poseDel" class="btn sub small">削除</button>
     </div>
@@ -106,19 +108,12 @@
       </label>
     </div>
     <p class="hint">GitHubには rtm_det.onnx・rtm_pose.onnx の名前で置くか、「分割して書き出す」で作った .part1, .part2 … を置くと自動で読み込まれます。</p>
-    <h2>座標の原点（CSV・Excelの出力）</h2>
-    <div class="row">
-      <select id="originSel">
-        <option value="rb">右下（xは左へ、yは上へ増える）</option>
-        <option value="lb">左下（xは右へ、yは上へ増える）</option>
-        <option value="lt">左上（MediaPipeの標準：xは右へ、yは下へ増える）</option>
-      </select>
-    </div>
-    <p class="hint">変わるのは出力する座標の値だけで、角度や距離の計算は同じです。次に解析した結果から反映されます。</p>
+    <h2>対象者と下肢長</h2>
+    <ul id="subjectList" class="list"></ul>
     <h2>保存容量</h2>
     <p id="storageInfo">-</p>
     <h2>このアプリについて</h2>
-    <p class="hint">動画・解析結果はすべてこの端末内（アプリのストレージ）に保存され、外部へ送信されません。CSV・Excel・グラフ・スティックピクチャー動画は「保存/共有」から「ファイル」や「写真」へ書き出せます。<br>横からの単眼動画による2D推定であり、臨床測定・診断には使用できません。</p>
+    <p class="hint">動画・解析結果・対象者の下肢長はすべてこの端末内に保存され、外部へ送信されません。<br>真横からの単眼動画による2D推定であり、臨床測定・診断には使用できません。</p>
     <p class="hint" id="verInfo"></p>
   </section>
 </main>
@@ -132,46 +127,69 @@
       <video id="anaPreview" playsinline muted controls></video>
       <canvas id="pickCanvas"></canvas>
     </div>
-    <div class="row">
-      <button id="pickBtn" class="btn sub small">対象者をタップで指定</button>
-      <button id="pickClear" class="btn sub small hidden">指定を解除</button>
-      <span id="pickInfo" class="mono">指定なし（進行方向の先頭の人を追跡）</span>
+    <div class="pickbar">
+      <div class="row">
+        <button id="pickBtn" class="btn sub small">この場面の人を表示して選ぶ</button>
+        <button id="pickStep" class="btn sub small hidden" data-d="-1">◀ 0.1秒</button>
+        <button id="pickStep2" class="btn sub small hidden" data-d="1">0.1秒 ▶</button>
+        <button id="pickClear" class="btn sub small hidden">指定をすべて解除</button>
+      </div>
+      <p id="pickInfo" class="mono">指定なし（体の向きの側＝前側の人を追跡）</p>
+      <ul id="seedList" class="seeds"></ul>
+      <p class="hint">介助者と重なる動画は、重なる前の場面で対象者を選んでください。重なったあとで別の人を追っていたら、その場面でもう一度選ぶと、そこから選び直した人を追跡します。</p>
     </div>
-    <h3 class="sub">転子果長（任意）</h3>
-    <div class="row rangerow">
-      <input id="legCm" type="number" step="0.1" min="20" max="150" inputmode="decimal" placeholder="例 78.0"><span class="rl">cm（大転子〜外果）</span>
-    </div>
-    <p class="hint">入力すると、ストライド長・ステップ長・歩行速度をcmやm/sで出します。左右どちらかの値で構いません。</p>
-    <h3 class="sub">光刺激の検出</h3>
-    <div class="row">
-      <label class="chk"><input id="lightChk" type="checkbox"> 光が点いた瞬間を検出する</label>
-      <button id="lightBtn" class="btn sub small">光の位置を囲む</button>
-    </div>
-    <p id="lightInfo" class="hint">動画を止めて、光（ランプ）が映る場所を指でなぞって四角で囲んでください。</p>
-    <h3 class="sub">解析する区間</h3>
-    <div class="rangebar" id="rangeBar"><span class="sel" id="rangeSel"></span><span class="cur" id="rangeCur"></span></div>
-    <div class="row rangerow">
-      <span class="rl">開始</span><input id="rangeStart" type="number" step="0.01" min="0" inputmode="decimal"><span class="rl">秒</span>
-      <button id="setStart" class="btn sub small">今の位置を開始に</button>
-    </div>
-    <div class="row rangerow">
-      <span class="rl">終了</span><input id="rangeEnd" type="number" step="0.01" min="0" inputmode="decimal"><span class="rl">秒</span>
-      <button id="setEnd" class="btn sub small">今の位置を終了に</button>
+    <div class="rangebox">
+      <b>解析区間</b>
+      <div class="row">
+        <label>開始(秒)<input id="rgA" type="number" step="0.01" min="0" value="0"></label>
+        <button id="rgSetA" class="btn sub small">今の位置を開始に</button>
+        <label>終了(秒)<input id="rgB" type="number" step="0.01" min="0" value="0"></label>
+        <button id="rgSetB" class="btn sub small">今の位置を終了に</button>
+        <button id="rgAll" class="btn sub small">動画全体</button>
+      </div>
+      <p id="rgInfo" class="mono"></p>
+      <p class="hint">動画を再生・コマ送りして、ステップを含む場面の前後で「今の位置を開始に」「今の位置を終了に」を押します。ステップ前の静止立位（膝を伸ばして立つ場面）も区間に入れてください。区間の外は解析しないので、時間も短くなります。</p>
     </div>
     <div class="row">
-      <button id="rangePlay" class="btn sub small">区間を再生</button>
-      <button id="rangeAll" class="btn sub small">全体に戻す</button>
-      <span id="rangeInfo" class="mono"></span>
-    </div>
-    <div class="row">
-      <span>画面上の進行方向（往復は最初に進む向き→戻る向き）</span>
-      <div class="seg wrap" id="anaSeg">
-        <button data-mode="r" class="active">右へ →</button>
-        <button data-mode="l">← 左へ</button>
-        <button data-mode="rl">往復 右→左</button>
-        <button data-mode="lr">往復 左→右</button>
+      <span>体の向き（画面上）</span>
+      <div class="seg" id="faceSeg">
+        <button data-face="1" class="active">右向き →</button>
+        <button data-face="-1">← 左向き</button>
       </div>
     </div>
+    <div class="row">
+      <span>ステップの方向</span>
+      <div class="seg" id="dirSeg">
+        <button data-dir="forward" class="active">前方</button>
+        <button data-dir="backward">後方</button>
+      </div>
+    </div>
+    <div class="row">
+      <span>基準足（支持側）</span>
+      <div class="seg" id="refSeg">
+        <button data-ref="right" class="active">右</button>
+        <button data-ref="left">左</button>
+      </div>
+      <span>踏み出す足</span>
+      <div class="seg" id="moveSeg">
+        <button data-move="other" class="active">基準足の反対側</button>
+        <button data-move="same">基準足</button>
+      </div>
+    </div>
+    <p class="hint" id="refHint"></p>
+    <div class="row">
+      <label>対象者ID
+        <input id="subjId" type="text" list="subjDl" placeholder="例: A001" autocomplete="off">
+        <datalist id="subjDl"></datalist>
+      </label>
+      <label>下肢長（転子果長, cm）
+        <input id="legCm" type="number" min="30" max="130" step="0.1" placeholder="例: 78.5">
+      </label>
+      <label>趾長比 r
+        <input id="toeR" type="number" min="0.1" max="0.5" step="0.01" value="0.27">
+      </label>
+    </div>
+    <p class="hint">転子果長：大転子の最も突出した点から外果の中心（最も突出した点）までをメジャーで測ります。背臥位で股・膝を伸ばし、左右どちらかを測ってください。入力した値は対象者IDごとに端末内に保存され、次回も使えます。IDは名前ではなく記号にしてください。<br>趾長比 r：母趾先端〜第1中足骨頭の長さ÷足長（初期値0.27）。MTP伸展角の推定に使います。MTP伸展角は推定値で、趾が浮いたり曲がったりすると成り立たず、靴を履いていると捉えにくくなります。60fps以上（できれば120/240fpsのスロー撮影）を推奨します。</p>
     <div class="row">
       <span>解析エンジン</span>
       <div class="seg" id="engSeg">
@@ -179,14 +197,6 @@
         <button data-eng="rtmpose">RTMPose</button>
       </div>
     </div>
-    <div class="row">
-      <label class="chk"><input id="anaPerCycle" type="checkbox" checked> 一歩行周期ごとの結果を出す</label>
-      <div class="seg" id="refSeg">
-        <button data-ref="right" class="active">基準：右足</button>
-        <button data-ref="left">基準：左足</button>
-      </div>
-    </div>
-    <p class="hint" id="refHint">基準足が前にあるとき、踵がつま先より低ければ踵の、つま先が低ければつま先の上下座標が最下点に達した時点を周期の開始とします。</p>
     <div class="row">
       <label>フレームレート(fps)
         <input id="anaFps" type="number" min="1" max="240" step="0.01" value="30">
