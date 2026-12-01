@@ -3,7 +3,7 @@ import { Muxer, ArrayBufferTarget } from "./mp4-muxer.mjs";
 import * as G from "./gait.js";
 import { RTMPoseEstimator } from "./rtm.js";
 
-const APP_VERSION = "1.14.0";
+const APP_VERSION = "1.15.0";
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 
@@ -859,7 +859,7 @@ async function analyze(rec, mode, fps, makeStick, opts, progress) {
   }
   if (pc) for (const c of pc.list) { // 基準足の周期に、同じ周期の時間距離因子を付ける
     const m = st.cycles.find((x) => x.side === opts.refSide && x.start_frame === c.a);
-    for (const k of ["stance_percent", "swing_percent", "stride_length_cm", "step_length_cm", "tla_deg", "tla_timing_percent", "preswing_max_pf_ankle_deg", "preswing_max_pf_rearfoot_deg"]) c.summary[k] = m ? m[k] : null;
+    for (const k of ["stance_percent", "swing_percent", "stride_length_cm", "step_length_cm", "tla_deg", "tla_timing_percent", "preswing_max_pf_ankle_deg", "preswing_max_pf_rearfoot_deg", "preswing_max_mtp_extension_deg", "preswing_max_heel_rise_cm", "preswing_max_heel_rise_pct_foot"]) c.summary[k] = m ? m[k] : null;
   }
   if (f0 > 0) for (const c of st.cycles) {
     c.start_frame += f0; c.end_frame += f0; if (c.toe_off_frame != null) c.toe_off_frame += f0;
@@ -960,6 +960,9 @@ function stSummaryRows(st) {
     ["ステップ長", f(L.step_length_cm), f(R.step_length_cm), "cm（その足の接地時の、対側の踵からの距離）"],
     ["Pre Swing最大底屈（足関節・従来）", f(L.preswing_max_pf_ankle_deg), f(R.preswing_max_pf_ankle_deg), "度（負が底屈）"],
     ["Pre Swing最大底屈（足関節・後足部）", f(L.preswing_max_pf_rearfoot_deg), f(R.preswing_max_pf_rearfoot_deg), "度（MTPを除いた版）"],
+    ["Pre Swing最大MTP伸展角", f(L.preswing_max_mtp_extension_deg), f(R.preswing_max_mtp_extension_deg), "度（Mid Stanceを0°）"],
+    ["Pre Swing最大踵挙上量", f(L.preswing_max_heel_rise_cm), f(R.preswing_max_heel_rise_cm), L.preswing_max_heel_rise_cm == null && R.preswing_max_heel_rise_cm == null ? "cm（転子果長を入力すると算出）" : "cm"],
+    ["Pre Swing最大踵挙上量（足長比）", f(L.preswing_max_heel_rise_pct_foot), f(R.preswing_max_heel_rise_pct_foot), "%（足長に対する割合）"],
     ["TLA", f(L.tla_deg), f(R.tla_deg), "度（最も後ろに引いたときの下肢角度）"],
     ["TLAの時期", f(L.tla_timing_percent), f(R.tla_timing_percent), "%（周期内）"],
     ["周期数", L.n, R.n, ""]];
@@ -1010,7 +1013,7 @@ const canvasBlob = (c) => new Promise((r) => c.toBlob(r, "image/png"));
 
 // グラフ（matplotlib版と同じ構成：上=膝、下=股関節）
 function drawGraph(rows, cycleData, nCycles, fps, opt = {}) {
-  const Wc = 2000, Hc = 1400, c = document.createElement("canvas"); c.width = Wc; c.height = Hc;
+  const Wc = 2000, Hc = 2020, c = document.createElement("canvas"); c.width = Wc; c.height = Hc;
   const g = c.getContext("2d");
   g.fillStyle = "#fff"; g.fillRect(0, 0, Wc, Hc);
   const font = (s, b = "") => `${b} ${s}px "Hiragino Sans", -apple-system, sans-serif`;
@@ -1026,8 +1029,9 @@ function drawGraph(rows, cycleData, nCycles, fps, opt = {}) {
     { joint: "hip", title: "股関節 屈曲角度", name: "股", unit: "屈曲（度）" },
     { joint: "ankle", title: "足関節 背屈（＋）／底屈（−）　実線＝従来、破線＝後足部", name: "足", unit: "背屈（度）" },
     { joint: "limb", title: "下肢角度（limb angle、足先が前で＋）", name: "下肢", unit: "角度（度）" },
+    { joint: "mtp", title: "MTP伸展角（Mid Stanceを0°、立脚期のみ）", name: "MTP", unit: "伸展（度）" },
   ];
-  const pw = 830, ph = 470, lefts = [140, 140 + pw + 160], tops = [130, 130 + ph + 150];
+  const pw = 830, ph = 470, lefts = [140, 140 + pw + 160], tops = [130, 130 + ph + 150, 130 + 2 * (ph + 150)];
   panels.forEach((p, k) => {
     const L = lefts[k % 2], R = L + pw, T = tops[Math.floor(k / 2)], B = T + ph;
     // 線の一覧（足関節は従来の値を実線、後足部（MTPを除いた版）を破線で重ねる）
@@ -1172,8 +1176,8 @@ function cycleSection(r) {
   return `
     <h2>一歩行周期ごとの結果（基準：${sideJp(pcs.refSide)}足）</h2>
     <div class="tblwrap"><table class="cyc">
-      <tr><th>周期</th>${rtCol ? "<th>区間</th>" : ""}<th>開始</th><th>時間(秒)</th><th>右膝 最大</th><th>右膝 可動域</th><th>左膝 最大</th><th>左膝 可動域</th><th>右股 可動域</th><th>左股 可動域</th><th>PSw最大底屈 従来</th><th>PSw最大底屈 後足部</th></tr>
-      ${pcs.summaries.map((s) => `<tr><td>${s.cycle}</td>${rtCol ? `<td>${s.segment}</td>` : ""}<td>${s.start_contact}</td><td>${s.cycle_duration_seconds}</td><td>${fmt1(s.right_knee_max_deg)}</td><td>${fmt1(s.right_knee_range_deg)}</td><td>${fmt1(s.left_knee_max_deg)}</td><td>${fmt1(s.left_knee_range_deg)}</td><td>${fmt1(s.right_hip_range_deg)}</td><td>${fmt1(s.left_hip_range_deg)}</td><td>${fmt1(s.preswing_max_pf_ankle_deg)}</td><td>${fmt1(s.preswing_max_pf_rearfoot_deg)}</td></tr>`).join("")}
+      <tr><th>周期</th>${rtCol ? "<th>区間</th>" : ""}<th>開始</th><th>時間(秒)</th><th>右膝 最大</th><th>右膝 可動域</th><th>左膝 最大</th><th>左膝 可動域</th><th>右股 可動域</th><th>左股 可動域</th><th>PSw最大底屈 従来</th><th>PSw最大底屈 後足部</th><th>PSw MTP最大伸展</th><th>PSw踵挙上 %足長</th></tr>
+      ${pcs.summaries.map((s) => `<tr><td>${s.cycle}</td>${rtCol ? `<td>${s.segment}</td>` : ""}<td>${s.start_contact}</td><td>${s.cycle_duration_seconds}</td><td>${fmt1(s.right_knee_max_deg)}</td><td>${fmt1(s.right_knee_range_deg)}</td><td>${fmt1(s.left_knee_max_deg)}</td><td>${fmt1(s.left_knee_range_deg)}</td><td>${fmt1(s.right_hip_range_deg)}</td><td>${fmt1(s.left_hip_range_deg)}</td><td>${fmt1(s.preswing_max_pf_ankle_deg)}</td><td>${fmt1(s.preswing_max_pf_rearfoot_deg)}</td><td>${fmt1(s.preswing_max_mtp_extension_deg)}</td><td>${fmt1(s.preswing_max_heel_rise_pct_foot)}</td></tr>`).join("")}
     </table></div>
     <div class="row">
       <label>グラフ表示

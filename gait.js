@@ -22,9 +22,11 @@ export const IDS = {
 };
 const SIDES = ["left", "right"];
 // 角度の種類と列名（knee/hip は伸展位0°の屈曲角、ankle は背屈を正、limb は足先が前で正）
-export const JOINTS = ["knee", "hip", "ankle", "ankle_rf", "limb"];
-export const JOINT_COL = { knee: "knee_flexion_deg", hip: "hip_flexion_deg", ankle: "ankle_dorsiflexion_deg", ankle_rf: "ankle_rearfoot_deg", limb: "limb_angle_deg" };
-export const JOINT_JP = { knee: "膝関節", hip: "股関節", ankle: "足関節", ankle_rf: "足関節（後足部）", limb: "下肢角度（limb angle）" };
+export const JOINTS = ["knee", "hip", "ankle", "ankle_rf", "mtp", "limb"];
+export const JOINT_COL = { knee: "knee_flexion_deg", hip: "hip_flexion_deg", ankle: "ankle_dorsiflexion_deg", ankle_rf: "ankle_rearfoot_deg", mtp: "mtp_extension_deg", limb: "limb_angle_deg" };
+export const JOINT_JP = { knee: "膝関節", hip: "股関節", ankle: "足関節", ankle_rf: "足関節（後足部）", mtp: "MTP伸展", limb: "下肢角度（limb angle）" };
+// 計算する区間が決まっていて、区間外を補わない値（遊脚期は空欄）
+const STRICT_JOINTS = ["ankle_rf", "mtp"];
 const col = (s, j) => `${s}_${JOINT_COL[j]}`;
 const XY_JOINTS = ["shoulder", "hip", "knee", "ankle"];
 
@@ -219,7 +221,7 @@ export function exportColumns() {
   const cols = ["frame", "time_seconds", "timestamp_ms", "image_width_px", "image_height_px"];
   for (const s of SIDES) {
     for (const j of XY_JOINTS) for (const a of ["x_norm", "y_norm", "x_px", "y_px", "visibility"]) cols.push(`${s}_${j}_${a}`);
-    cols.push(`${s}_hip_flexion_deg`, `${s}_knee_flexion_deg`, `${s}_ankle_dorsiflexion_deg`, `${s}_ankle_rearfoot_deg`, `${s}_limb_angle_deg`);
+    cols.push(`${s}_hip_flexion_deg`, `${s}_knee_flexion_deg`, `${s}_ankle_dorsiflexion_deg`, `${s}_ankle_rearfoot_deg`, `${s}_mtp_extension_deg`, `${s}_heel_rise_cm`, `${s}_heel_rise_pct_foot`, `${s}_limb_angle_deg`);
     for (const a of ["x_norm", "y_norm", "x_px", "y_px"]) cols.push(`${s}_mtp_est_${a}`);
     for (const a of ["x_norm", "y_norm", "x_px", "y_px"]) cols.push(`${s}_heel_${a}`);
     for (const a of ["x_norm", "y_norm", "x_px", "y_px"]) cols.push(`${s}_foot_index_${a}`);
@@ -251,6 +253,7 @@ export function buildRow(frameIndex, fps, timestampMs, w, h, pose) {
       row[`${s}_ankle_dorsiflexion_deg`] = ankleDorsiflexion(kn, an, hl, ft);
       row[`${s}_limb_angle_deg`] = null; // 進行方向が決まってから limbAngles() で入れる
       row[`${s}_ankle_rearfoot_deg`] = null; // 立脚期が決まってから rearfootAngles() で入れる
+      row[`${s}_mtp_extension_deg`] = null; row[`${s}_heel_rise_cm`] = null; row[`${s}_heel_rise_pct_foot`] = null;
       row[`_${s}_knee_x`] = kn ? kn[0] : null;
       row[`_${s}_knee_y`] = kn ? kn[1] : null;
       // 可視性0.5未満は空欄（Python版と同じ上書き）
@@ -273,6 +276,7 @@ export function buildRow(frameIndex, fps, timestampMs, w, h, pose) {
       row[`${s}_knee_flexion_deg`] = null;
       row[`${s}_ankle_dorsiflexion_deg`] = null;
       row[`${s}_ankle_rearfoot_deg`] = null;
+      row[`${s}_mtp_extension_deg`] = null; row[`${s}_heel_rise_cm`] = null; row[`${s}_heel_rise_pct_foot`] = null;
       row[`${s}_limb_angle_deg`] = null;
       row[`_${s}_foot_index_x`] = null;
       row[`_${s}_foot_index_visibility`] = null;
@@ -360,7 +364,7 @@ export function normalizedCycles(rows, side, fps, width) {
   for (const s of SIDES) for (const joint of JOINTS) {
     const series = rows.map((r) => r[col(s, joint)]);
     const mats = cycles.map(([a, b]) => {
-      if (joint === "ankle_rf") return normalize101Strict(series.slice(a, b + 1));
+      if (STRICT_JOINTS.includes(joint)) return normalize101Strict(series.slice(a, b + 1));
       const seg = interpolateBoth(series.slice(a, b + 1));
       if (seg.length < 2 || seg.every(Number.isNaN)) return phase.map(() => NaN);
       const xp = seg.map((_, o) => (100 * o) / (seg.length - 1));
@@ -515,7 +519,7 @@ export function perCycleAnalysis(rows, refSide, direction, fps, height, segments
     summary.detected_frames_percent = round((100 * det) / (c.b - c.a + 1), 1);
     for (const [s, j] of keys) {
       const raw = rows.slice(c.a, c.b + 1).map((r) => r[col(s, j)]);
-      const nv = j === "ankle_rf" ? normalize101Strict(raw) : normalize101(raw);
+      const nv = STRICT_JOINTS.includes(j) ? normalize101Strict(raw) : normalize101(raw);
       nv.forEach((v, p) => (norm[p][`${s}_${j}_deg`] = Number.isNaN(v) ? null : v));
       const valid = raw.filter(isNum);
       const mx = valid.length ? Math.max(...valid) : NaN, mn = valid.length ? Math.min(...valid) : NaN;
@@ -536,7 +540,7 @@ export function perCycleAnalysis(rows, refSide, direction, fps, height, segments
 
 export const SUMMARY_COLUMNS = (() => {
   const c = ["cycle", "segment", "reference_side", "start_contact", "start_frame", "start_time_seconds", "end_frame", "end_time_seconds", "cycle_duration_seconds", "detected_frames_percent"];
-  c.push("stance_percent", "swing_percent", "stride_length_cm", "step_length_cm", "tla_deg", "tla_timing_percent", "preswing_max_pf_ankle_deg", "preswing_max_pf_rearfoot_deg");
+  c.push("stance_percent", "swing_percent", "stride_length_cm", "step_length_cm", "tla_deg", "tla_timing_percent", "preswing_max_pf_ankle_deg", "preswing_max_pf_rearfoot_deg", "preswing_max_mtp_extension_deg", "preswing_max_heel_rise_cm", "preswing_max_heel_rise_pct_foot");
   for (const s of SIDES) for (const j of JOINTS) c.push(`${s}_${j}_max_deg`, `${s}_${j}_min_deg`, `${s}_${j}_range_deg`);
   return c;
 })();
@@ -799,7 +803,7 @@ export function spatioTemporal(rows, segments, fps, height, scale) {
   };
   return { cycles, summary, scale, contacts };
 }
-export const ST_COLUMNS = ["side", "segment", "start_contact", "start_frame", "start_time_seconds", "end_frame", "cycle_time_seconds", "toe_off_frame", "stance_percent", "swing_percent", "stride_length_cm", "step_length_cm", "tla_deg", "tla_timing_percent", "max_forward_limb_angle_deg", "foot_flat_frame", "preswing_start_frame", "preswing_max_pf_ankle_deg", "preswing_max_pf_rearfoot_deg", "rearfoot_offset_deg"];
+export const ST_COLUMNS = ["side", "segment", "start_contact", "start_frame", "start_time_seconds", "end_frame", "cycle_time_seconds", "toe_off_frame", "stance_percent", "swing_percent", "stride_length_cm", "step_length_cm", "tla_deg", "tla_timing_percent", "max_forward_limb_angle_deg", "foot_flat_frame", "preswing_start_frame", "preswing_max_pf_ankle_deg", "preswing_max_pf_rearfoot_deg", "rearfoot_offset_deg", "preswing_max_mtp_extension_deg", "preswing_max_heel_rise_cm", "preswing_max_heel_rise_pct_foot"];
 export const ST_NOTE = "接地：各足について、その足が対側足より前にある区間で最も前に出た時点の踵とつま先の高さを比べ、低いほうの上下座標が最下点に達した最初のフレーム。つま先離地：周期内で足先の前方速度が最も遅い時点以降、遊脚の最大前方速度の15%を超える付近で、立脚中の足先位置から画像幅の0.25%以上前に動き出した最初のフレーム。立脚期割合＝（つま先離地−接地）／周期時間×100。ストライド長＝同じ足の連続する接地間の踵の水平移動量。ステップ長＝その足の接地時の、対側の踵からの水平距離（いずれも接地から3フレームの平滑化前の座標の中央値を使用）。歩行速度＝区間内の最初の接地から最後の接地までの骨盤中心の水平移動量／時間（往復は往路・復路の合計）。ケイデンス＝120／歩行周期（左右平均）。長さはピクセルを、膝屈曲10°未満のフレームの股関節〜足関節の長さ（中央値）と入力した転子果長の比で換算。TLA：立脚期（接地〜つま先離地）の下肢角度（股関節〜足先の線と鉛直線の角度、足先が前で正）の最小値の符号を反転した値。足関節角度：下腿（膝〜足関節）と足部（踵〜足先）のなす角−90°（背屈が正、中間位の個人差は補正していない）。画像の鉛直・水平を基準にしているため、カメラの傾きや進行方向に対する角度で誤差が出る。";
 
 // ---------- 骨格の補正（外れ値・介助者による引っ張りの除去） ----------
@@ -935,6 +939,7 @@ export function rearfootAngles(rows, st, fps) {
     const s = c.side, oth = s === "left" ? "right" : "left";
     const a = c.start_frame, to = c.toe_off_frame;
     c.foot_flat_frame = null; c.preswing_start_frame = null; c.preswing_max_pf_ankle_deg = null; c.preswing_max_pf_rearfoot_deg = null; c.rearfoot_offset_deg = null;
+    c.preswing_max_mtp_extension_deg = null; c.preswing_max_heel_rise_cm = null; c.preswing_max_heel_rise_pct_foot = null;
     if (to == null || to - a < 4) continue;
     const L = to - a;
     const g = (i, k) => (i >= 0 && i < n && isNum(rows[i][k]) ? rows[i][k] : NaN);
@@ -959,9 +964,30 @@ export function rearfootAngles(rows, st, fps) {
     const off = med(diffs);
     const offset = Number.isFinite(off) ? off : 0;
     c.rearfoot_offset_deg = Number.isFinite(off) ? round(off, 2) : null;
+    // MTP伸展角：「踵→M」と「M→足先」のなす角（足趾に対して後足部が持ち上がる向きを正）。Mid Stanceの中央値を0°とする。
+    // 踵の挙上量：Mid Stanceの踵の高さ（中央値）からの上昇。転子果長があればcm、足長に対する%も出す。
+    const toeDir = Math.sign(med(msF.map((i) => toe(i)[0] - heel(i)[0]))) || 1;
+    const mtpRaw = (i) => {
+      const h = heel(i), t = toe(i);
+      if (![...h, ...t].every(Number.isFinite)) return null;
+      const r = [M[0] - h[0], M[1] - h[1]], u = [t[0] - M[0], t[1] - M[1]];
+      if (Math.hypot(...r) < 1e-6 || Math.hypot(...u) < 1e-6) return null;
+      return (Math.atan2(u[0] * r[1] - u[1] * r[0], u[0] * r[0] + u[1] * r[1]) * 180 / Math.PI) * toeDir;
+    };
+    const mtpRef = med(msF.map((i) => { const v = mtpRaw(i); return v == null ? NaN : v; }));
+    const heelRef = med(msF.map((i) => heel(i)[1]));
+    const cmPerPx = st.scale ? st.scale.cmPerPx : null;
     for (let i = ff; i <= to - 1; i++) {
       const r = raw(i);
       rows[i][`${s}_ankle_rearfoot_deg`] = r == null ? null : round(r + offset, 2);
+      const m = mtpRaw(i);
+      rows[i][`${s}_mtp_extension_deg`] = m == null || !Number.isFinite(mtpRef) ? null : round(m - mtpRef, 2);
+      const hy = heel(i)[1];
+      if (Number.isFinite(hy) && Number.isFinite(heelRef)) {
+        const rise = heelRef - hy;
+        rows[i][`${s}_heel_rise_pct_foot`] = round((100 * rise) / footLen, 1);
+        rows[i][`${s}_heel_rise_cm`] = cmPerPx ? round(rise * cmPerPx, 2) : null;
+      }
       rows[i][`${s}_mtp_est_x_px`] = round(M[0], 2); rows[i][`${s}_mtp_est_y_px`] = round(M[1], 2);
       rows[i][`${s}_mtp_est_x_norm`] = round(M[0] / W, 6); rows[i][`${s}_mtp_est_y_norm`] = round(M[1] / H, 6);
     }
@@ -972,12 +998,19 @@ export function rearfootAngles(rows, st, fps) {
     const minOf = (k) => { let m = null; for (let i = ps0; i <= to - 1; i++) { const v = rows[i][k]; if (isNum(v) && (m == null || v < m)) m = v; } return m; };
     c.preswing_max_pf_ankle_deg = minOf(`${s}_ankle_dorsiflexion_deg`);
     c.preswing_max_pf_rearfoot_deg = minOf(`${s}_ankle_rearfoot_deg`);
+    const maxOf = (k) => { let m = null; for (let i = ps0; i <= to - 1; i++) { const v = rows[i][k]; if (isNum(v) && (m == null || v > m)) m = v; } return m; };
+    c.preswing_max_mtp_extension_deg = maxOf(`${s}_mtp_extension_deg`);
+    c.preswing_max_heel_rise_cm = maxOf(`${s}_heel_rise_cm`);
+    c.preswing_max_heel_rise_pct_foot = maxOf(`${s}_heel_rise_pct_foot`);
   }
   const mean = (arr) => { const v = arr.filter(isNum); return v.length ? round(v.reduce((x, y) => x + y, 0) / v.length, 1) : null; };
   for (const s of SIDES) {
     const cs = st.cycles.filter((x) => x.side === s);
     st.summary[s].preswing_max_pf_ankle_deg = mean(cs.map((x) => x.preswing_max_pf_ankle_deg));
     st.summary[s].preswing_max_pf_rearfoot_deg = mean(cs.map((x) => x.preswing_max_pf_rearfoot_deg));
+    st.summary[s].preswing_max_mtp_extension_deg = mean(cs.map((x) => x.preswing_max_mtp_extension_deg));
+    st.summary[s].preswing_max_heel_rise_cm = mean(cs.map((x) => x.preswing_max_heel_rise_cm));
+    st.summary[s].preswing_max_heel_rise_pct_foot = mean(cs.map((x) => x.preswing_max_heel_rise_pct_foot));
   }
 }
-export const REARFOOT_NOTE = "足関節角度（後足部、ankle_rearfoot_deg）：下腿（膝〜足関節）と足部（踵〜推定MTP「M」）のなす角−90°（背屈＋／底屈−）。MはMid Stance（立脚期の17〜50%）の踵〜足先の線上で踵から73%の位置の中央値とし、その歩のあいだ床上に固定された点とみなした。計算はMが床の上にあるとみなせる区間（推定Mが床上の高さに足長の6%以内まで下りたフレーム〜つま先離地の直前）のみで、それ以外は空欄。周期ごとに、Mid Stanceでの「足関節角度（従来）−後足部の角度」の中央値を足して、Mid Stanceで両者がそろうよう補正した（rearfoot_offset_deg）。Pre Swing＝反対側の足の接地〜その足のつま先離地（見つからなければ立脚期の最後の17%）。最大底屈角＝Pre Swing中の最小値（負の値が底屈）。mtp_est列は推定Mの位置。";
+export const REARFOOT_NOTE = "足関節角度（後足部、ankle_rearfoot_deg）：下腿（膝〜足関節）と足部（踵〜推定MTP「M」）のなす角−90°（背屈＋／底屈−）。MはMid Stance（立脚期の17〜50%）の踵〜足先の線上で踵から73%の位置の中央値とし、その歩のあいだ床上に固定された点とみなした。計算はMが床の上にあるとみなせる区間（推定Mが床上の高さに足長の6%以内まで下りたフレーム〜つま先離地の直前）のみで、それ以外は空欄。周期ごとに、Mid Stanceでの「足関節角度（従来）−後足部の角度」の中央値を足して、Mid Stanceで両者がそろうよう補正した（rearfoot_offset_deg）。Pre Swing＝反対側の足の接地〜その足のつま先離地（見つからなければ立脚期の最後の17%）。最大底屈角＝Pre Swing中の最小値（負の値が底屈）。mtp_est列は推定Mの位置。MTP伸展角（mtp_extension_deg）：「踵〜M」の線と「M〜足先」の線のなす角で、足趾に対して後足部が持ち上がる向きを正とし、Mid Stanceの中央値を0°とした（足趾が床についていれば、踵がMを軸に持ち上がった角度と同じ）。踵の挙上量：Mid Stanceの踵の高さ（中央値）からの上昇量で、heel_rise_pct_footは足長（踵〜足先の距離）に対する%、heel_rise_cmは転子果長で換算したcm（未入力なら空欄）。いずれも後足部の角度と同じ区間（フットフラット〜つま先離地の直前）のみ計算。Pre Swingでの最大値を周期ごとに出力。";
