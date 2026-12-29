@@ -3,7 +3,7 @@ import { Muxer, ArrayBufferTarget } from "./mp4-muxer.mjs";
 import * as G from "./gait.js";
 import { RTMPoseEstimator } from "./rtm.js";
 
-const APP_VERSION = "1.16.1";
+const APP_VERSION = "1.16.2";
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 
@@ -330,9 +330,11 @@ $("#importVideo").onchange = async (e) => {
 async function renderVideos() {
   const list = (await dbAll("videos")).sort((a, b) => b.created - a.created);
   const ul = $("#videoList");
-  if (!list.length) { ul.innerHTML = `<li class="empty">動画がありません。「撮影」タブで録画するか、読み込んでください。</li>`; return; }
+  $("#videoBulk").classList.toggle("hidden", !list.length);
+  if (!list.length) { ul.innerHTML = `<li class="empty">動画がありません。「撮影」タブで録画するか、読み込んでください。</li>`; vidBulk.upd(); return; }
   ul.innerHTML = list.map((v) => `
     <li data-id="${v.id}">
+      <input type="checkbox" class="pick" data-pick="${v.id}" aria-label="選択">
       ${v.thumb ? `<img class="thumb" src="${v.thumb}">` : `<div class="thumb"></div>`}
       <div class="meta"><b>${esc(v.name)}${v.skeleton ? ' <span class="tag">骨格入り</span>' : ""}</b>
         <span>${fmtDate(v.created)} ・ ${v.duration ? v.duration.toFixed(1) + " 秒" : ""} ・ ${v.width ? v.width + "×" + v.height : ""} ・ ${fmtSize(v.size)}${v.fps ? " ・ " + v.fps + " fps" : ""}</span></div>
@@ -342,7 +344,19 @@ async function renderVideos() {
         <button class="btn small sub" data-act="delete">削除</button>
       </div>
     </li>`).join("");
+  vidBulk.upd();
 }
+const vidBulk = bulkSelect("#videoList", "#vidPickAll", "#vidPickCount", ["#vidSavePicked", "#vidDelPicked"]);
+$("#vidSavePicked").addEventListener("click", async () => {
+  const recs = (await Promise.all(vidBulk.chosen().map((id) => dbGet("videos", id)))).filter(Boolean);
+  if (recs.length) saveFiles(recs.map((r) => new File([r.blob], r.name, { type: r.type })));
+});
+$("#vidDelPicked").addEventListener("click", async () => {
+  const ids = vidBulk.chosen();
+  if (!ids.length || !confirm(`選んだ${ids.length}本の動画を削除しますか？（元に戻せません。解析結果は残ります）`)) return;
+  for (const id of ids) await dbDel("videos", id);
+  renderVideos(); toast(`${ids.length}本を削除しました`);
+});
 $("#videoList").addEventListener("click", async (e) => {
   const b = e.target.closest("button[data-act]"); if (!b) return;
   const id = b.closest("li").dataset.id;
@@ -1105,23 +1119,28 @@ async function renderResults() {
     </li>`).join("");
   updPick();
 }
-// 結果の一括削除
-const resPicks = () => [...$("#resultList").querySelectorAll("input.pick")];
-function updPick() {
-  const all = resPicks(), n = all.filter((c) => c.checked).length;
-  $("#resPickCount").textContent = n ? `${n}件を選択中` : "";
-  $("#resDelPicked").disabled = !n;
-  const pa = $("#resPickAll"); pa.checked = all.length > 0 && n === all.length; pa.indeterminate = n > 0 && n < all.length;
+// 一覧の一括選択（動画・結果で共通）
+function bulkSelect(listSel, allSel, countSel, btnSels) {
+  const picks = () => [...$(listSel).querySelectorAll("input.pick")];
+  const chosen = () => picks().filter((c) => c.checked).map((c) => c.dataset.pick);
+  const upd = () => {
+    const all = picks(), n = all.filter((c) => c.checked).length;
+    $(countSel).textContent = n ? `${n}件を選択中` : "";
+    btnSels.forEach((b) => ($(b).disabled = !n));
+    const pa = $(allSel); pa.checked = all.length > 0 && n === all.length; pa.indeterminate = n > 0 && n < all.length;
+  };
+  $(listSel).addEventListener("change", (e) => { if (e.target.matches("input.pick")) upd(); });
+  $(allSel).addEventListener("change", (e) => { picks().forEach((c) => (c.checked = e.target.checked)); upd(); });
+  return { chosen, upd };
 }
-$("#resultList").addEventListener("change", (e) => { if (e.target.matches("input.pick")) updPick(); });
-$("#resPickAll").addEventListener("change", (e) => { resPicks().forEach((c) => (c.checked = e.target.checked)); updPick(); });
+const resBulk = bulkSelect("#resultList", "#resPickAll", "#resPickCount", ["#resDelPicked"]);
+const updPick = () => resBulk.upd();
 $("#resDelPicked").addEventListener("click", async () => {
-  const ids = resPicks().filter((c) => c.checked).map((c) => c.dataset.pick);
+  const ids = resBulk.chosen();
   if (!ids.length || !confirm(`選んだ${ids.length}件の解析結果を削除しますか？（元に戻せません）`)) return;
   for (const id of ids) await dbDel("results", id);
   const open = $("#resultView").dataset.id;
   if (open && ids.includes(open)) $("#resultView").classList.add("hidden");
-  $("#resPickAll").checked = false;
   renderResults(); toast(`${ids.length}件を削除しました`);
 });
 $("#resultList").addEventListener("click", async (e) => {

@@ -69,6 +69,12 @@
     <div class="row">
       <label class="btn sub">写真・ファイルから読み込む<input id="importVideo" type="file" accept="video/*" hidden></label>
     </div>
+    <div id="videoBulk" class="row bulk hidden">
+      <label class="chk"><input id="vidPickAll" type="checkbox"> すべて選ぶ</label>
+      <span id="vidPickCount" class="hint" style="margin:0"></span>
+      <button id="vidSavePicked" class="btn sub small" disabled>選んだ動画を保存/共有</button>
+      <button id="vidDelPicked" class="btn sub small" disabled>選んだ動画を削除</button>
+    </div>
     <ul id="videoList" class="list"></ul>
   </section>
 

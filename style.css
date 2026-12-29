@@ -110,3 +110,7 @@ label.savename input { font-size:16px; padding:10px; border:1px solid var(--line
 .list li input.pick { width:22px; height:22px; flex:0 0 auto; margin:0; accent-color:var(--accent, #1b5e52); }
 .row.bulk { gap:12px; margin:8px 0; }
 @media (max-width: 700px) { .list li input.pick { align-self:flex-start; margin-top:2px; } }
+@media (max-width: 700px) {
+  #videoList li { position:relative; }
+  #videoList li input.pick { position:absolute; top:18px; left:18px; z-index:1; background:#fff; border-radius:4px; }
+}
