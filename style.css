@@ -105,3 +105,8 @@ table.sum td { padding:4px 12px 4px 0; } table.sum td:first-child { color:var(--
 label.savename input { font-size:16px; padding:10px; border:1px solid var(--line, #ccc); border-radius:8px; width:100%; box-sizing:border-box; }
 .filepick { display:flex; flex-wrap:wrap; gap:6px 18px; margin:8px 0; }
 .filepick label.chk { font-size:15px; }
+
+/* 結果の一括選択 */
+.list li input.pick { width:22px; height:22px; flex:0 0 auto; margin:0; accent-color:var(--accent, #1b5e52); }
+.row.bulk { gap:12px; margin:8px 0; }
+@media (max-width: 700px) { .list li input.pick { align-self:flex-start; margin-top:2px; } }

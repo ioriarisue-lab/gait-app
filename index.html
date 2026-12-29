@@ -75,6 +75,11 @@
   <!-- 結果 -->
   <section id="tab-results" class="panel">
     <div id="resultView" class="hidden"></div>
+    <div id="resultBulk" class="row bulk hidden">
+      <label class="chk"><input id="resPickAll" type="checkbox"> すべて選ぶ</label>
+      <span id="resPickCount" class="hint" style="margin:0"></span>
+      <button id="resDelPicked" class="btn sub small" disabled>選んだ結果を削除</button>
+    </div>
     <ul id="resultList" class="list"></ul>
   </section>
 

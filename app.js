@@ -3,7 +3,7 @@ import { Muxer, ArrayBufferTarget } from "./mp4-muxer.mjs";
 import * as G from "./gait.js";
 import { RTMPoseEstimator } from "./rtm.js";
 
-const APP_VERSION = "1.16.0";
+const APP_VERSION = "1.16.1";
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 
@@ -1091,9 +1091,11 @@ function niceStep(raw) {
 async function renderResults() {
   const list = (await dbAll("results")).sort((a, b) => b.created - a.created);
   const ul = $("#resultList");
-  if (!list.length) { ul.innerHTML = `<li class="empty">解析結果はまだありません。</li>`; return; }
+  $("#resultBulk").classList.toggle("hidden", !list.length);
+  if (!list.length) { ul.innerHTML = `<li class="empty">解析結果はまだありません。</li>`; updPick(); return; }
   ul.innerHTML = list.map((r) => `
     <li data-id="${r.id}">
+      <input type="checkbox" class="pick" data-pick="${r.id}" aria-label="選択">
       <div class="meta"><b>${esc(r.saveName || r.base)}</b>
         <span>${r.engine === "rtmpose" ? "RTMPose ・ " : ""}${fmtDate(r.created)} ・ ${r.frames}フレーム ・ ${r.nCycles}周期${r.warning ? " ・ ⚠" : ""}</span></div>
       <div class="acts">
@@ -1101,7 +1103,27 @@ async function renderResults() {
         <button class="btn small sub" data-act="delete">削除</button>
       </div>
     </li>`).join("");
+  updPick();
 }
+// 結果の一括削除
+const resPicks = () => [...$("#resultList").querySelectorAll("input.pick")];
+function updPick() {
+  const all = resPicks(), n = all.filter((c) => c.checked).length;
+  $("#resPickCount").textContent = n ? `${n}件を選択中` : "";
+  $("#resDelPicked").disabled = !n;
+  const pa = $("#resPickAll"); pa.checked = all.length > 0 && n === all.length; pa.indeterminate = n > 0 && n < all.length;
+}
+$("#resultList").addEventListener("change", (e) => { if (e.target.matches("input.pick")) updPick(); });
+$("#resPickAll").addEventListener("change", (e) => { resPicks().forEach((c) => (c.checked = e.target.checked)); updPick(); });
+$("#resDelPicked").addEventListener("click", async () => {
+  const ids = resPicks().filter((c) => c.checked).map((c) => c.dataset.pick);
+  if (!ids.length || !confirm(`選んだ${ids.length}件の解析結果を削除しますか？（元に戻せません）`)) return;
+  for (const id of ids) await dbDel("results", id);
+  const open = $("#resultView").dataset.id;
+  if (open && ids.includes(open)) $("#resultView").classList.add("hidden");
+  $("#resPickAll").checked = false;
+  renderResults(); toast(`${ids.length}件を削除しました`);
+});
 $("#resultList").addEventListener("click", async (e) => {
   const b = e.target.closest("button[data-act]"); if (!b) return;
   const id = b.closest("li").dataset.id;
@@ -1113,6 +1135,7 @@ $("#resultList").addEventListener("click", async (e) => {
 let viewUrls = [];
 async function openResult(id) {
   const r = await dbGet("results", id);
+  $("#resultView").dataset.id = id;
   viewUrls.forEach(URL.revokeObjectURL); viewUrls = [];
   const u = (b) => { const x = URL.createObjectURL(b); viewUrls.push(x); return x; };
   const files = resultFiles(r);
