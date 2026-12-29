@@ -100,3 +100,8 @@ table.sum td { padding:4px 12px 4px 0; } table.sum td:first-child { color:var(--
   .camwrap { max-height:60vh; }
   header { position:static; }
 }
+
+/* 保存/共有 */
+label.savename input { font-size:16px; padding:10px; border:1px solid var(--line, #ccc); border-radius:8px; width:100%; box-sizing:border-box; }
+.filepick { display:flex; flex-wrap:wrap; gap:6px 18px; margin:8px 0; }
+.filepick label.chk { font-size:15px; }

@@ -975,15 +975,30 @@ export function rearfootAngles(rows, st, fps) {
       return (Math.atan2(u[0] * r[1] - u[1] * r[0], u[0] * r[0] + u[1] * r[1]) * 180 / Math.PI) * toeDir;
     };
     const mtpRef = med(msF.map((i) => { const v = mtpRaw(i); return v == null ? NaN : v; }));
+    // 足の形のチェック：踵がMより後ろ・足先がMより前にあり、踵〜M・M〜足先の長さがMid Stanceから大きく変わっていないこと。
+    // 遊脚に入ったフレームや、脚が交差して足の点を取り違えたフレームでは、角度が折り返して±180°近くになるため除く。
+    const fd = (() => { const v = [med(msF.map((i) => toe(i)[0] - heel(i)[0])), med(msF.map((i) => toe(i)[1] - heel(i)[1]))]; const L0 = Math.hypot(...v) || 1; return [v[0] / L0, v[1] / L0]; })();
+    const hmRef = med(msF.map((i) => { const h = heel(i); return Math.hypot(M[0] - h[0], M[1] - h[1]); }));
+    const mtRef = med(msF.map((i) => { const t = toe(i); return Math.hypot(t[0] - M[0], t[1] - M[1]); }));
+    const footOk = (i) => {
+      const h = heel(i), t = toe(i);
+      if (![...h, ...t].every(Number.isFinite)) return false;
+      const behind = (M[0] - h[0]) * fd[0] + (M[1] - h[1]) * fd[1], ahead = (t[0] - M[0]) * fd[0] + (t[1] - M[1]) * fd[1];
+      const hm = Math.hypot(M[0] - h[0], M[1] - h[1]), mt = Math.hypot(t[0] - M[0], t[1] - M[1]);
+      return behind > 0.2 * footLen && ahead > 0 && hm > 0.7 * hmRef && hm < 1.3 * hmRef && mt > 0.5 * mtRef && mt < 1.6 * mtRef;
+    };
+    const wrap = (d) => { let x = d; while (x > 180) x -= 360; while (x <= -180) x += 360; return x; };
     const heelRef = med(msF.map((i) => heel(i)[1]));
     const cmPerPx = st.scale ? st.scale.cmPerPx : null;
     for (let i = ff; i <= to - 1; i++) {
-      const r = raw(i);
+      const ok = footOk(i);
+      const r = ok ? raw(i) : null;
       rows[i][`${s}_ankle_rearfoot_deg`] = r == null ? null : round(r + offset, 2);
-      const m = mtpRaw(i);
-      rows[i][`${s}_mtp_extension_deg`] = m == null || !Number.isFinite(mtpRef) ? null : round(m - mtpRef, 2);
+      const m = ok ? mtpRaw(i) : null;
+      const md = m == null || !Number.isFinite(mtpRef) ? null : wrap(m - mtpRef);
+      rows[i][`${s}_mtp_extension_deg`] = md == null || md < -20 || md > 80 ? null : round(md, 2); // ありうる範囲外は除く
       const hy = heel(i)[1];
-      if (Number.isFinite(hy) && Number.isFinite(heelRef)) {
+      if (ok && Number.isFinite(hy) && Number.isFinite(heelRef)) {
         const rise = heelRef - hy;
         rows[i][`${s}_heel_rise_pct_foot`] = round((100 * rise) / footLen, 1);
         rows[i][`${s}_heel_rise_cm`] = cmPerPx ? round(rise * cmPerPx, 2) : null;
@@ -1013,4 +1028,4 @@ export function rearfootAngles(rows, st, fps) {
     st.summary[s].preswing_max_heel_rise_pct_foot = mean(cs.map((x) => x.preswing_max_heel_rise_pct_foot));
   }
 }
-export const REARFOOT_NOTE = "足関節角度（後足部、ankle_rearfoot_deg）：下腿（膝〜足関節）と足部（踵〜推定MTP「M」）のなす角−90°（背屈＋／底屈−）。MはMid Stance（立脚期の17〜50%）の踵〜足先の線上で踵から73%の位置の中央値とし、その歩のあいだ床上に固定された点とみなした。計算はMが床の上にあるとみなせる区間（推定Mが床上の高さに足長の6%以内まで下りたフレーム〜つま先離地の直前）のみで、それ以外は空欄。周期ごとに、Mid Stanceでの「足関節角度（従来）−後足部の角度」の中央値を足して、Mid Stanceで両者がそろうよう補正した（rearfoot_offset_deg）。Pre Swing＝反対側の足の接地〜その足のつま先離地（見つからなければ立脚期の最後の17%）。最大底屈角＝Pre Swing中の最小値（負の値が底屈）。mtp_est列は推定Mの位置。MTP伸展角（mtp_extension_deg）：「踵〜M」の線と「M〜足先」の線のなす角で、足趾に対して後足部が持ち上がる向きを正とし、Mid Stanceの中央値を0°とした（足趾が床についていれば、踵がMを軸に持ち上がった角度と同じ）。踵の挙上量：Mid Stanceの踵の高さ（中央値）からの上昇量で、heel_rise_pct_footは足長（踵〜足先の距離）に対する%、heel_rise_cmは転子果長で換算したcm（未入力なら空欄）。いずれも後足部の角度と同じ区間（フットフラット〜つま先離地の直前）のみ計算。Pre Swingでの最大値を周期ごとに出力。";
+export const REARFOOT_NOTE = "足関節角度（後足部、ankle_rearfoot_deg）：下腿（膝〜足関節）と足部（踵〜推定MTP「M」）のなす角−90°（背屈＋／底屈−）。MはMid Stance（立脚期の17〜50%）の踵〜足先の線上で踵から73%の位置の中央値とし、その歩のあいだ床上に固定された点とみなした。計算はMが床の上にあるとみなせる区間（推定Mが床上の高さに足長の6%以内まで下りたフレーム〜つま先離地の直前）のみで、それ以外は空欄。周期ごとに、Mid Stanceでの「足関節角度（従来）−後足部の角度」の中央値を足して、Mid Stanceで両者がそろうよう補正した（rearfoot_offset_deg）。Pre Swing＝反対側の足の接地〜その足のつま先離地（見つからなければ立脚期の最後の17%）。最大底屈角＝Pre Swing中の最小値（負の値が底屈）。mtp_est列は推定Mの位置。MTP伸展角（mtp_extension_deg）：「踵〜M」の線と「M〜足先」の線のなす角で、足趾に対して後足部が持ち上がる向きを正とし、Mid Stanceの中央値を0°とした（足趾が床についていれば、踵がMを軸に持ち上がった角度と同じ）。踵の挙上量：Mid Stanceの踵の高さ（中央値）からの上昇量で、heel_rise_pct_footは足長（踵〜足先の距離）に対する%、heel_rise_cmは転子果長で換算したcm（未入力なら空欄）。いずれも後足部の角度と同じ区間（フットフラット〜つま先離地の直前）のみ計算。踵がMより後ろ・足先がMより前にない、または踵〜M・M〜足先の長さがMid Stanceから大きく変わったフレーム（遊脚に入った、左右の足の点を取り違えたなど）と、MTP伸展角が−20〜80°の範囲外のフレームは、後足部の角度・MTP伸展角・踵挙上量とも空欄。Pre Swingでの最大値を周期ごとに出力。";

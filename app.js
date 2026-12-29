@@ -3,7 +3,7 @@ import { Muxer, ArrayBufferTarget } from "./mp4-muxer.mjs";
 import * as G from "./gait.js";
 import { RTMPoseEstimator } from "./rtm.js";
 
-const APP_VERSION = "1.15.0";
+const APP_VERSION = "1.16.0";
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 
@@ -56,6 +56,13 @@ async function keepAwake(on) {
     else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
   } catch {}
 }
+
+// ファイル名に使えない文字を除く（空なら既定の名前）
+function cleanName(v, def) {
+  const t = String(v || "").replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").replace(/^[\s.]+|[\s.]+$/g, "").slice(0, 120);
+  return t || def;
+}
+function currentSaveName(r) { const el = $("#saveName"); return cleanName(el && el.value, r.saveName || r.base); }
 
 async function saveFiles(files) {
   // iPhone/iPadでは共有シートから「ファイルに保存」「ビデオを保存」が選べる
@@ -1087,7 +1094,7 @@ async function renderResults() {
   if (!list.length) { ul.innerHTML = `<li class="empty">解析結果はまだありません。</li>`; return; }
   ul.innerHTML = list.map((r) => `
     <li data-id="${r.id}">
-      <div class="meta"><b>${esc(r.base)}</b>
+      <div class="meta"><b>${esc(r.saveName || r.base)}</b>
         <span>${r.engine === "rtmpose" ? "RTMPose ・ " : ""}${fmtDate(r.created)} ・ ${r.frames}フレーム ・ ${r.nCycles}周期${r.warning ? " ・ ⚠" : ""}</span></div>
       <div class="acts">
         <button class="btn small" data-act="open">表示</button>
@@ -1111,7 +1118,7 @@ async function openResult(id) {
   const files = resultFiles(r);
   const sideJ = r.cycleSide === "left" ? "左" : "右";
   $("#resultView").innerHTML = `
-    <h2 style="margin-top:0">${esc(r.base)}</h2>
+    <h2 style="margin-top:0">${esc(r.saveName || r.base)}</h2>
     ${r.warning ? `<p class="warn">${esc(r.warning).replace(/\n/g, "<br>")}</p>` : ""}
     <table class="sum">
       <tr><td>動画</td><td>${esc(r.videoName)}（${r.width}×${r.height}）</td></tr>
@@ -1131,16 +1138,38 @@ async function openResult(id) {
     ${r.light ? lightSection(r) : ""}
     <img id="graphImg" src="${u(r.png)}" alt="グラフ">
     ${r.stick ? `<h2>スティックピクチャー動画</h2><video src="${u(r.stick)}" controls playsinline></video>` : ""}
-    <div class="row">
-      <button class="btn" data-f="all">すべて保存/共有</button>
-      ${files.map((f, i) => `<button class="btn sub small" data-f="${i}">${f.label}</button>`).join("")}
+    <h2>保存/共有</h2>
+    <label class="savename">ファイル名（各ファイルの先頭につきます）
+      <input id="saveName" type="text" value="${esc(r.saveName || r.base)}" autocomplete="off" autocapitalize="off" spellcheck="false">
+    </label>
+    <p class="hint" id="saveNameEx"></p>
+    <div class="filepick">
+      ${files.map((f, i) => `<label class="chk"><input type="checkbox" data-pick="${i}" checked> ${f.label}</label>`).join("")}
     </div>
-    <p class="hint">「ファイルに保存」でファイルAppへ、動画は「ビデオを保存」で写真Appへ保存できます。</p>`;
+    <div class="row">
+      <button class="btn" id="savePicked">選んだファイルを保存/共有</button>
+      <button class="btn sub small" id="pickAll">すべて選ぶ</button>
+      <button class="btn sub small" id="pickNone">選択を外す</button>
+    </div>
+    <p class="hint">「ファイルに保存」でファイルAppへ、動画は「ビデオを保存」で写真Appへ保存できます。入力したファイル名はこの結果に記録され、次回も使われます。</p>`;
   $("#resultView").classList.remove("hidden");
-  $("#resultView").querySelectorAll("button[data-f]").forEach((b) => b.onclick = () => {
-    const sel = b.dataset.f === "all" ? files : [files[Number(b.dataset.f)]];
-    saveFiles(sel.map((f) => f.file));
-  });
+  const nameEl = $("#saveName"), ex = $("#saveNameEx");
+  const showEx = () => { ex.textContent = `例：${currentSaveName(r)}.xlsx、${currentSaveName(r)}_graph.png`; };
+  showEx(); nameEl.oninput = showEx;
+  const picks = () => [...$("#resultView").querySelectorAll("input[data-pick]")];
+  $("#pickAll").onclick = () => picks().forEach((c) => (c.checked = true));
+  $("#pickNone").onclick = () => picks().forEach((c) => (c.checked = false));
+  $("#savePicked").onclick = async () => {
+    const idx = picks().filter((c) => c.checked).map((c) => Number(c.dataset.pick));
+    if (!idx.length) { toast("保存するファイルを選んでください"); return; }
+    const name = currentSaveName(r);
+    if (name !== (r.saveName || r.base)) {
+      r.saveName = name; nameEl.value = name;
+      try { const rec = await dbGet("results", r.id); if (rec) { rec.saveName = name; await dbPut("results", rec); renderResults(); } } catch {}
+    }
+    const fs = resultFiles(r, name);
+    saveFiles(idx.map((i) => fs[i].file));
+  };
   if (r.perCycle) bindCycleSection(r, u);
   $("#resultView").scrollIntoView({ behavior: "smooth" });
 }
@@ -1210,26 +1239,27 @@ function bindCycleSection(r, u) {
     img.src = u(await cycleGraph(r, Number(sel.value))); btn.classList.remove("hidden");
   };
   btn.onclick = async () => {
-    const i = Number(sel.value), n = String(r.perCycle.summaries[i].cycle).padStart(2, "0");
+    const i = Number(sel.value), n = String(r.perCycle.summaries[i].cycle).padStart(2, "0"), b = currentSaveName(r);
     saveFiles([
-      new File([r.perCycle.csvs[i]], `${r.base}_cycle${n}.csv`, { type: "text/csv" }),
-      new File([await cycleGraph(r, i)], `${r.base}_cycle${n}_graph.png`, { type: "image/png" }),
+      new File([r.perCycle.csvs[i]], `${b}_cycle${n}.csv`, { type: "text/csv" }),
+      new File([await cycleGraph(r, i)], `${b}_cycle${n}_graph.png`, { type: "image/png" }),
     ]);
   };
 }
-function resultFiles(r) {
+function resultFiles(r, name) {
+  const b = name || r.saveName || r.base;
   const f = [
-    { label: "CSV", file: new File([r.csv], `${r.base}.csv`, { type: "text/csv" }) },
-    { label: "Excel", file: new File([r.xlsx], `${r.base}.xlsx`, { type: r.xlsx.type }) },
-    { label: "グラフ", file: new File([r.png], `${r.base}_graph.png`, { type: "image/png" }) },
+    { label: "CSV", file: new File([r.csv], `${b}.csv`, { type: "text/csv" }) },
+    { label: "Excel", file: new File([r.xlsx], `${b}.xlsx`, { type: r.xlsx.type }) },
+    { label: "グラフ", file: new File([r.png], `${b}_graph.png`, { type: "image/png" }) },
   ];
   if (r.perCycle) {
-    f.push({ label: "周期一覧CSV", file: new File([r.perCycle.summaryCsv], `${r.base}_cycle_summary.csv`, { type: "text/csv" }) });
-    f.push({ label: "周期別CSV", file: new File([r.perCycle.normCsv], `${r.base}_cycles_normalized.csv`, { type: "text/csv" }) });
+    f.push({ label: "周期一覧CSV", file: new File([r.perCycle.summaryCsv], `${b}_cycle_summary.csv`, { type: "text/csv" }) });
+    f.push({ label: "周期別CSV", file: new File([r.perCycle.normCsv], `${b}_cycles_normalized.csv`, { type: "text/csv" }) });
   }
-  if (r.st && r.st.csv) f.push({ label: "時間距離CSV", file: new File([r.st.csv], `${r.base}_spatiotemporal.csv`, { type: "text/csv" }) });
-  if (r.light && r.light.csv) f.push({ label: "光刺激CSV", file: new File([r.light.csv], `${r.base}_light_events.csv`, { type: "text/csv" }) });
-  if (r.stick) f.push({ label: "スティック動画", file: new File([r.stick], `${r.base}_stick_figure.mp4`, { type: "video/mp4" }) });
+  if (r.st && r.st.csv) f.push({ label: "時間距離CSV", file: new File([r.st.csv], `${b}_spatiotemporal.csv`, { type: "text/csv" }) });
+  if (r.light && r.light.csv) f.push({ label: "光刺激CSV", file: new File([r.light.csv], `${b}_light_events.csv`, { type: "text/csv" }) });
+  if (r.stick) f.push({ label: "スティック動画", file: new File([r.stick], `${b}_stick_figure.mp4`, { type: "video/mp4" }) });
   return f;
 }
 
